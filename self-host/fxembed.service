@@ -1,0 +1,23 @@
+[Unit]
+Description=FxEmbed's API for X/Twitter posts
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/srv/fxembed
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=3230
+ExecStart=/usr/bin/node /srv/fxembed/server.mjs
+Restart=always
+RestartSec=5
+MemoryMax=512M
+NoNewPrivileges=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

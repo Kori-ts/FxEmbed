@@ -1,0 +1,74 @@
+// Runs the built worker in plain Node, for its API alone, at http://HOST:PORT/status/<id>. Needs only this file and
+// worker.js beside it:
+//
+//   npm ci && npm run build:atmosphere && npm run build-local && cp dist/worker.js self-host/ && node self-host/server.mjs
+import http from 'node:http';
+
+const host = process.env.HOST ?? '127.0.0.1';
+const port = Number(process.env.PORT ?? 3230);
+// The worker answers with its API only for a name in its API_HOST_LIST.
+const apiHost = 'api.fxtwitter.com';
+// X does not answer a request whose User-Agent says "node", which Node adds when there is none.
+const userAgent =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
+
+const send = globalThis.fetch;
+
+globalThis.fetch = (input, init) => {
+  const request = new Request(input, init);
+
+  if (!request.headers.has('user-agent')) request.headers.set('user-agent', userAgent);
+
+  return send(request);
+};
+
+/** Where Workers keep X's guest token, the only thing the API puts there. */
+const kept = new Map();
+const keyOf = request => (typeof request === 'string' ? request : request.url);
+
+globalThis.caches = {
+  default: {
+    match: async request => {
+      const entry = kept.get(keyOf(request));
+
+      return entry && entry.expiresAt > Date.now() ? entry.response.clone() : undefined;
+    },
+    put: async (request, response) => {
+      const seconds = Number(
+        /max-age=(\d+)/.exec(response.headers.get('cache-control') ?? '')?.[1] ?? 0
+      );
+
+      kept.set(keyOf(request), { response, expiresAt: Date.now() + seconds * 1000 });
+    },
+    delete: async request => kept.delete(keyOf(request))
+  }
+};
+
+// The worker logs every step of every request.
+console.log = () => undefined;
+
+const { default: worker } = await import('./worker.js');
+const context = {
+  waitUntil: promise => void Promise.resolve(promise).catch(error => console.error(error)),
+  passThroughOnException: () => undefined
+};
+
+http
+  .createServer(async (incoming, outgoing) => {
+    try {
+      const request = new Request(new URL(incoming.url, `https://${apiHost}`), {
+        headers: { 'user-agent': incoming.headers['user-agent'] ?? '' }
+      });
+      Object.defineProperty(request, 'cf', { value: {} });
+      const response = await worker.fetch(request, {}, context);
+
+      outgoing.writeHead(response.status, {
+        'content-type': response.headers.get('content-type') ?? 'text/plain'
+      });
+      outgoing.end(Buffer.from(await response.arrayBuffer()));
+    } catch (error) {
+      console.error(error);
+      outgoing.writeHead(500).end();
+    }
+  })
+  .listen(port, host, () => console.info(`FxEmbed's API is at http://${host}:${port}`));
