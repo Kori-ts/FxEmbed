@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Builds dist/worker.js, which server.mjs runs. Works in an export without .git too: the build asks git for its commit.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+[ -e .env ] || cp .env.example .env
+
+if [ ! -e .git ]; then
+  git init -q -b self-host
+  git remote add origin https://github.com/Kori-ts/FxEmbed.git
+  git -c user.name=build -c user.email=build@localhost commit -q --allow-empty -m export
+fi
+
+npm ci --no-audit --no-fund
+npm run build:atmosphere
+npm run build-local

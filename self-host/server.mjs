@@ -1,7 +1,4 @@
-// Runs the built worker in plain Node, for its API alone, at http://HOST:PORT/status/<id>. Needs only this file and
-// worker.js beside it:
-//
-//   npm ci && npm run build:atmosphere && npm run build-local && cp dist/worker.js self-host/ && node self-host/server.mjs
+// Runs the built worker in plain Node, for its API alone, at http://HOST:PORT/status/<id>. Run self-host/build first.
 import http from 'node:http';
 
 const host = process.env.HOST ?? '127.0.0.1';
@@ -47,7 +44,7 @@ globalThis.caches = {
 // The worker logs every step of every request.
 console.log = () => undefined;
 
-const { default: worker } = await import('./worker.js');
+const { default: worker } = await import('../dist/worker.js');
 const context = {
   waitUntil: promise => void Promise.resolve(promise).catch(error => console.error(error)),
   passThroughOnException: () => undefined
@@ -56,7 +53,7 @@ const context = {
 http
   .createServer(async (incoming, outgoing) => {
     try {
-      const request = new Request(new URL(incoming.url, `https://${apiHost}`), {
+      const request = new Request(`https://${apiHost}${incoming.url}`, {
         headers: { 'user-agent': incoming.headers['user-agent'] ?? '' }
       });
       Object.defineProperty(request, 'cf', { value: {} });
