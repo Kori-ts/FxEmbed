@@ -310,6 +310,11 @@ export const fetchByRestId = async (
         console.log('generic tweet unavailable error');
         return true;
       }
+      // What a guest gets for an age-restricted post, however often it asks
+      if ((tweet as unknown as TweetTombstone)?.__typename === 'TweetTombstone') {
+        console.log('status is a tombstone');
+        return true;
+      }
       // Final clause for checking if it's valid is if there's errors
       return Array.isArray(conversation.errors);
     }

@@ -150,6 +150,19 @@ test('API v2 /2/status TweetUnavailable Suspended quote yields suspended tombsto
   });
 });
 
+test.each(['991001', '991004'])(
+  'API v1 /status answers 404 for a post whose quote cannot be read (%s)',
+  async id => {
+    const res = await app.request(
+      new Request(`https://api.fxtwitter.com/status/${id}`, { headers: botHeaders }),
+      undefined,
+      harness
+    );
+
+    expect(res.status).toBe(404);
+  }
+);
+
 test('API v2 /2/thread includes tombstone between chain tweets', async () => {
   const res = await app.request(
     new Request('https://api.fxtwitter.com/2/thread/991202', {

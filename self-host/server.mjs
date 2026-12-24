@@ -1,4 +1,5 @@
-// Runs the built worker in plain Node, for its API alone, at http://HOST:PORT/status/<id>. Run self-host/build first.
+// Runs the built worker in plain Node (22.7 or newer), for its API alone, at http://HOST:PORT/status/<id>.
+// Run self-host/build first.
 import http from 'node:http';
 
 const host = process.env.HOST ?? '127.0.0.1';
@@ -19,7 +20,7 @@ globalThis.fetch = (input, init) => {
   return send(request);
 };
 
-/** Where Workers keep X's guest token, the only thing the API puts there. */
+/** Where Workers keep X's guest token. The API also puts its answers here, with no lifetime, and those are not kept. */
 const kept = new Map();
 const keyOf = request => (typeof request === 'string' ? request : request.url);
 
@@ -35,7 +36,7 @@ globalThis.caches = {
         /max-age=(\d+)/.exec(response.headers.get('cache-control') ?? '')?.[1] ?? 0
       );
 
-      kept.set(keyOf(request), { response, expiresAt: Date.now() + seconds * 1000 });
+      if (seconds) kept.set(keyOf(request), { response, expiresAt: Date.now() + seconds * 1000 });
     },
     delete: async request => kept.delete(keyOf(request))
   }
@@ -58,11 +59,12 @@ http
       });
       Object.defineProperty(request, 'cf', { value: {} });
       const response = await worker.fetch(request, {}, context);
+      const body = Buffer.from(await response.arrayBuffer());
 
       outgoing.writeHead(response.status, {
         'content-type': response.headers.get('content-type') ?? 'text/plain'
       });
-      outgoing.end(Buffer.from(await response.arrayBuffer()));
+      outgoing.end(body);
     } catch (error) {
       console.error(error);
       outgoing.writeHead(500).end();

@@ -765,6 +765,10 @@ export const buildAPITwitterStatus = async (
       }
     }
 
+    /* The v1 API has no field for a quote that could not be read. With no account that may be a quote FxTwitter can
+       read, so the post is not answered without it. */
+    if (legacyAPI && !apiStatus.quote) return null;
+
     /* Only override the embed_card if it's a basic status, since media always takes precedence  */
     if (apiStatus.embed_card === 'tweet' && apiStatus.quote && !isTombstone(apiStatus.quote)) {
       apiStatus.embed_card = apiStatus.quote.embed_card;
