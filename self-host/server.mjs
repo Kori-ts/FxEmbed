@@ -2,6 +2,8 @@
 // Run self-host/build first.
 import http from 'node:http';
 
+import { getXAccount } from './x-account.mjs';
+
 const host = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 3230);
 // The worker answers with its API only for a name in its API_HOST_LIST.
@@ -58,7 +60,7 @@ http
         headers: { 'user-agent': incoming.headers['user-agent'] ?? '' }
       });
       Object.defineProperty(request, 'cf', { value: {} });
-      const response = await worker.fetch(request, {}, context);
+      const response = await worker.fetch(request, { TwitterProxy: getXAccount() }, context);
       const body = Buffer.from(await response.arrayBuffer());
 
       outgoing.writeHead(response.status, {
