@@ -705,6 +705,33 @@ export const buildAPITwitterStatus = async (
 
   apiStatus.media = {};
 
+  /* If a language is specified in API or by user, let's try translating it! */
+  const normalizedTarget = typeof language === 'string' ? normalizeLanguage(language) : '';
+  const shouldTranslate =
+    typeof language === 'string' &&
+    (normalizedTarget.length === 2 || normalizedTarget.length === 5) && // ISO 639-1 or regional (e.g. zh-tw)
+    isTranslatableLanguageCode(status.legacy?.lang) &&
+    normalizedTarget !== normalizeLanguage(status.legacy?.lang || '') &&
+    apiStatus.text.length > 1; // Don't translate if the status text is too short
+  const inline = status.grok_translated_post_with_availability;
+  const inlineTranslation =
+    shouldTranslate &&
+    inline?.is_available === true &&
+    typeof inline.data?.translation === 'string' &&
+    inline.data.translation.trim().length > 0 &&
+    translationDestinationMatches(inline.data.destination_language, normalizedTarget)
+      ? inline.data
+      : null;
+  /* Grok takes seconds for a post that nobody had translated before. It is asked before the quote is built,
+     which waits for a translation of its own, so that the two are translated at the same time. */
+  const grokTranslation =
+    shouldTranslate && !inlineTranslation && manualTranslationFallback
+      ? translateStatusGrok(apiStatus, language, host).catch(error => {
+          console.error('Error translating status with Grok:', error);
+          return null;
+        })
+      : null;
+
   /* ConversationTimeline uses quoted_tweet_results; TweetDetail uses quoted_status_result (both unwrap via status.result). */
   const quote =
     status.quoted_status_result ??
@@ -986,30 +1013,14 @@ export const buildAPITwitterStatus = async (
     };
   }
 
-  /* If a language is specified in API or by user, let's try translating it! */
-  const normalizedTarget =
-    typeof language === 'string' ? normalizeLanguage(language) : '';
-  if (
-    typeof language === 'string' &&
-    (normalizedTarget.length === 2 || normalizedTarget.length === 5) && // ISO 639-1 or regional (e.g. zh-tw)
-    isTranslatableLanguageCode(status.legacy?.lang) &&
-    normalizedTarget !== normalizeLanguage(status.legacy?.lang || '') &&
-    apiStatus.text.length > 1 // Don't translate if the status text is too short
-  ) {
+  if (shouldTranslate) {
     console.log(`Attempting to translate status to ${normalizedTarget}...`);
     let didTranslate = false;
-    const inline = status.grok_translated_post_with_availability;
-    if (
-      inline?.is_available === true &&
-      inline.data &&
-      typeof inline.data.translation === 'string' &&
-      inline.data.translation.trim().length > 0 &&
-      translationDestinationMatches(inline.data.destination_language, normalizedTarget)
-    ) {
-      const srcLang = (inline.data.source_language || apiStatus.lang || 'en').toLowerCase();
+    if (inlineTranslation) {
+      const srcLang = (inlineTranslation.source_language || apiStatus.lang || 'en').toLowerCase();
       apiStatus.translation = {
         text: unescapeText(
-          linkFixer(status.legacy?.entities?.urls, inline.data.translation.trim())
+          linkFixer(status.legacy?.entities?.urls, inlineTranslation.translation.trim())
         ),
         source_lang: srcLang,
         target_lang: normalizedTarget,
@@ -1019,25 +1030,16 @@ export const buildAPITwitterStatus = async (
       didTranslate = true;
     }
     if (manualTranslationFallback) {
-      try {
-        if (!didTranslate) {
-          const translateGrok = await translateStatusGrok(apiStatus, language, host);
-          console.log('Grok translation response:', JSON.stringify(translateGrok));
-          if (translateGrok !== null) {
-            apiStatus.translation = {
-              text: unescapeText(
-                linkFixer(status.legacy?.entities?.urls, translateGrok?.result?.text || '')
-              ),
-              source_lang: apiStatus.lang ?? 'en',
-              target_lang: normalizedTarget,
-              source_lang_en: host.t(`language_${apiStatus.lang ?? 'en'}`, { lng: 'en' }),
-              provider: 'grok'
-            };
-            didTranslate = true;
-          }
-        }
-      } catch (error) {
-        console.error('Error translating status with Grok:', error);
+      const translateGrok = await grokTranslation;
+      if (translateGrok) {
+        apiStatus.translation = {
+          text: unescapeText(linkFixer(status.legacy?.entities?.urls, translateGrok.result.text)),
+          source_lang: apiStatus.lang ?? 'en',
+          target_lang: normalizedTarget,
+          source_lang_en: host.t(`language_${apiStatus.lang ?? 'en'}`, { lng: 'en' }),
+          provider: 'grok'
+        };
+        didTranslate = true;
       }
 
       if (getTwitterProviderEnv().polyglotDomainList.length > 0 && !didTranslate) {

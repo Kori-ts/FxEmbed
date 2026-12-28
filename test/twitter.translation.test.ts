@@ -97,4 +97,26 @@ describe('Twitter translation fallback', () => {
     expect((status.quote as APITwitterStatus).translation?.provider).toBe('bing');
     expect(host.translatePolyglot).toHaveBeenCalledOnce();
   });
+
+  test('has a post and its quote translated at the same time', async () => {
+    const host = makeHost(null);
+    const answers = new Map<string, () => void>();
+    host.twitterProxy!.fetch = vi.fn(async (_url, init) => {
+      const { id } = JSON.parse(String(init?.body));
+      await new Promise<void>(resolve => answers.set(id, resolve));
+      return new Response(JSON.stringify({ result: { text: `译文 ${id}` } }));
+    });
+    const raw = structuredClone(fixture.data.tweetResult.result) as GraphQLTwitterStatus;
+    const quote = structuredClone(raw);
+    quote.rest_id = '21';
+    raw.quoted_status_result = { result: quote };
+    const built = buildAPITwitterStatus(host, raw, 'zh-cn', null);
+
+    await vi.waitFor(() => expect([...answers.keys()].sort()).toEqual(['20', '21']));
+    answers.forEach(answer => answer());
+
+    const status = (await built) as APITwitterStatus;
+    expect(status.translation?.text).toBe('译文 20');
+    expect((status.quote as APITwitterStatus).translation?.text).toBe('译文 21');
+  });
 });
