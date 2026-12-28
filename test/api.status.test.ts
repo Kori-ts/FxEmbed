@@ -269,3 +269,42 @@ test('API v2 /2/conversation includes quote count on focal status', async () => 
   expect(body.code).toEqual(200);
   expect(body.status?.quotes).toEqual(2886);
 });
+
+test('API gives the whole text of a long post that an account may not reply to', async () => {
+  const text = `${'word '.repeat(60)}end`;
+  const post = structuredClone(
+    tweetMock.data.tweetResult.result
+  ) as unknown as GraphQLTwitterStatus;
+  post.note_tweet = {
+    is_expandable: true,
+    note_tweet_results: {
+      result: {
+        entity_set: { hashtags: [], symbols: [], urls: [], user_mentions: [] },
+        text
+      }
+    }
+  } as unknown as GraphQLTwitterStatus['note_tweet'];
+  const wrapped = { __typename: 'TweetWithVisibilityResults', tweet: post };
+  const result = await app.request(
+    new Request('https://api.fxtwitter.com/status/1848831595014459513', { headers: botHeaders }),
+    undefined,
+    {
+      TwitterProxy: {
+        fetch: async (url: string) =>
+          new Response(
+            JSON.stringify({
+              data: {
+                tweetResult: url.includes('TweetResultsByRestIds')
+                  ? [{ result: wrapped }]
+                  : { result: wrapped }
+              }
+            })
+          )
+      }
+    }
+  );
+  const { tweet } = (await result.json()) as TweetAPIEnvelope;
+
+  expect(tweet?.text).toEqual(text);
+  expect(tweet?.is_note_tweet).toBe(true);
+});

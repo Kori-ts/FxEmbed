@@ -27,45 +27,16 @@ import {
 import { tcoResolver } from './tcoResolver.js';
 import type { TwitterBuildHost } from './build-host.js';
 
-/** GraphQL sometimes nests the Tweet under `tweet` (ProfileTimeline / other v2 shapes). Merge before retweet logic. */
+/**
+ * GraphQL sometimes nests the Tweet under `tweet`: ProfileTimeline and other v2 shapes, and `TweetWithVisibilityResults`,
+ * which an account gets for a post it may not reply to. Merge before retweet logic.
+ */
 function mergeTweetShellIntoStatus(status: GraphQLTwitterStatus): void {
-  if (typeof status.core === 'undefined' && typeof status.tweet?.core !== 'undefined') {
-    status.core = status.tweet.core;
-  }
-  if (typeof status.legacy === 'undefined' && typeof status.tweet?.legacy !== 'undefined') {
-    status.legacy = status.tweet.legacy;
-  }
-  if (typeof status.views === 'undefined' && typeof status?.tweet?.views !== 'undefined') {
-    status.views = status?.tweet?.views;
-  }
-  if (
-    typeof status.view_count_info === 'undefined' &&
-    typeof status?.tweet?.view_count_info !== 'undefined'
-  ) {
-    status.views = status?.tweet?.view_count_info;
-  }
-  if (typeof status.views === 'undefined' && typeof status?.view_count_info !== 'undefined') {
-    status.views = status?.view_count_info;
-  }
-  const nested = status.tweet as Partial<GraphQLTwitterStatus> | undefined;
-  if (typeof status.card === 'undefined' && nested?.card) {
-    status.card = nested.card;
-  }
-  if (typeof status.tweet_card === 'undefined' && nested && 'tweet_card' in nested) {
-    const nc = (nested as { tweet_card?: GraphQLTwitterStatus['tweet_card'] }).tweet_card;
-    if (nc) status.tweet_card = nc;
-  }
-  if (
-    typeof status.reply_to_user_results === 'undefined' &&
-    typeof nested?.reply_to_user_results !== 'undefined'
-  ) {
-    status.reply_to_user_results = nested.reply_to_user_results;
-  }
-  if (
-    typeof status.grok_translated_post_with_availability === 'undefined' &&
-    typeof nested?.grok_translated_post_with_availability !== 'undefined'
-  ) {
-    status.grok_translated_post_with_availability = nested.grok_translated_post_with_availability;
+  const own = Object.entries(status).filter(([, value]) => typeof value !== 'undefined');
+  Object.assign(status, status.tweet, Object.fromEntries(own));
+
+  if (typeof status.views === 'undefined' && typeof status.view_count_info !== 'undefined') {
+    status.views = status.view_count_info;
   }
 }
 
