@@ -56,6 +56,9 @@ function expandedCardUrl(
   return typeof expanded === 'string' && expanded.length > 0 ? expanded : cardUrl;
 }
 
+/** The post itself is there already, and whoever asked for it does not wait long. */
+const ownerLookupLimitMs = 2000;
+
 /**
  * Media from another post has that post's address. At times X writes it without a handle, as `x.com/i/status/<id>/photo/1`,
  * and gives only the ID of the account, whose handle is looked up then.
@@ -71,7 +74,12 @@ async function nameMediaOwners(
   await Promise.all(
     [...ownerIds].map(async ownerId => {
       const owner =
-        ownerId === author.rest_id ? author : await fetchTwitterGraphQLUserByRestId(host, ownerId);
+        ownerId === author.rest_id
+          ? author
+          : await Promise.race([
+              fetchTwitterGraphQLUserByRestId(host, ownerId),
+              new Promise<null>(resolve => setTimeout(resolve, ownerLookupLimitMs, null))
+            ]);
       const handle = owner && convertToApiUser(owner).screen_name;
 
       if (!handle) return;

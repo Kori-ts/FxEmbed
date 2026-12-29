@@ -189,6 +189,7 @@ test('processMedia keeps tagged_users on transcoded GIFs', () => {
 test.each([
   ['another account', '1862535163156082688', 'AmX_ZaxTr', 1],
   ['an account that is gone', '404', 'i', 1],
+  ['an account that X does not answer about', '408', 'i', 1],
   ['the author', tweetMock.data.tweetResult.result.core.user_results.result.rest_id, 'SpaceX', 0]
 ])(
   'names the owner of shared media that X links without a handle: %s',
@@ -201,6 +202,7 @@ test.each([
 
           if (/User(Result)?ByRestId$/.test(pathname)) {
             asked.push(pathname);
+            if (ownerId === '408') return new Promise<Response>(() => undefined);
             const user = {
               ...tweetMock.data.tweetResult.result.core.user_results.result,
               rest_id: ownerId
