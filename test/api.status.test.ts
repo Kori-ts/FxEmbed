@@ -186,6 +186,68 @@ test('processMedia keeps tagged_users on transcoded GIFs', () => {
   expect(media).toHaveProperty('tagged_users', taggedUsers);
 });
 
+test.each([
+  ['another account', '1862535163156082688', 'AmX_ZaxTr', 1],
+  ['an account that is gone', '404', 'i', 1],
+  ['the author', tweetMock.data.tweetResult.result.core.user_results.result.rest_id, 'SpaceX', 0]
+])(
+  'names the owner of shared media that X links without a handle: %s',
+  async (_owner, ownerId, handle, lookups) => {
+    const asked: string[] = [];
+    const env = {
+      TwitterProxy: {
+        fetch: async (request: string) => {
+          const { pathname } = new URL(request);
+
+          if (/User(Result)?ByRestId$/.test(pathname)) {
+            asked.push(pathname);
+            const user = {
+              ...tweetMock.data.tweetResult.result.core.user_results.result,
+              rest_id: ownerId
+            };
+            return Response.json({
+              data:
+                ownerId === '404'
+                  ? {}
+                  : { user: { result: { ...user, core: { ...user.core, screen_name: handle } } } }
+            });
+          }
+          if (!pathname.endsWith('/TweetResultByRestId'))
+            return harness.TwitterProxy.fetch(request);
+
+          const mock = structuredClone(tweetMock);
+          mock.data.tweetResult.result.rest_id = '991021';
+          mock.data.tweetResult.result.legacy.id_str = '991021';
+          const media = [
+            {
+              ...taggedGif,
+              expanded_url: 'https://x.com/i/status/2137672392860389458/photo/1',
+              source_status_id_str: '2137672392860389458',
+              source_user_id_str: ownerId
+            }
+          ];
+          Object.assign(mock.data.tweetResult.result.legacy.extended_entities, { media });
+
+          return Response.json(mock);
+        }
+      }
+    };
+    const result = await app.request(
+      new Request('https://api.fxtwitter.com/2/status/991021', {
+        headers: botHeaders
+      }),
+      undefined,
+      env
+    );
+    const { status } = (await result.json()) as { status: APITwitterStatus };
+
+    expect(status.raw_text.facets.filter(({ type }) => type === 'media')).toMatchObject([
+      { replacement: `https://x.com/${handle}/status/2137672392860389458/photo/1` }
+    ]);
+    expect(asked.length > 0).toBe(lookups > 0);
+  }
+);
+
 test('API v2 /2/status rejects non-numeric id with 400', async () => {
   const result = await app.request(
     new Request('https://api.fxtwitter.com/2/status/abc', {
