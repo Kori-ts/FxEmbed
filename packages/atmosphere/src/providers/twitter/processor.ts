@@ -56,6 +56,41 @@ function expandedCardUrl(
   return typeof expanded === 'string' && expanded.length > 0 ? expanded : cardUrl;
 }
 
+/** The post itself is there already, and whoever asked for it does not wait long. */
+const ownerLookupLimitMs = 2000;
+
+/**
+ * Media from another post has that post's address. At times X writes it without a handle, as `x.com/i/status/<id>/photo/1`,
+ * and gives only the ID of the account, whose handle is looked up then.
+ */
+async function nameMediaOwners(
+  host: TwitterBuildHost,
+  mediaList: TweetMedia[],
+  author: GraphQLUser
+): Promise<void> {
+  const unnamed = mediaList.filter(media => /\/i\/status\/\d+\//.test(media.expanded_url));
+  const ownerIds = new Set(unnamed.flatMap(media => media.source_user_id_str ?? []));
+
+  await Promise.all(
+    [...ownerIds].map(async ownerId => {
+      const owner =
+        ownerId === author.rest_id
+          ? author
+          : await Promise.race([
+              fetchTwitterGraphQLUserByRestId(host, ownerId),
+              new Promise<null>(resolve => setTimeout(resolve, ownerLookupLimitMs, null))
+            ]);
+      const handle = owner && convertToApiUser(owner).screen_name;
+
+      if (!handle) return;
+
+      for (const media of unnamed.filter(media => media.source_user_id_str === ownerId)) {
+        media.expanded_url = media.expanded_url.replace('/i/status/', `/${handle}/status/`);
+      }
+    })
+  );
+}
+
 function birdwatchEntitiesToFacets(entities: BirdwatchEntity[], noteText: string): APIFacet[] {
   const facets: APIFacet[] = [];
   for (const entity of entities) {
@@ -776,6 +811,8 @@ export const buildAPITwitterStatus = async (
   const mediaList = Array.from(
     status.legacy.extended_entities?.media || status.legacy.entities?.media || []
   );
+
+  await nameMediaOwners(host, mediaList, graphQLUser);
 
   /* Populate status media */
   mediaList.forEach(media => {

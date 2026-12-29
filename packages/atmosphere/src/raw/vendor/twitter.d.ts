@@ -96,6 +96,8 @@ type TweetMedia = {
     medium: TweetMediaSize;
     small: TweetMediaSize;
   };
+  /** The account that posted the media first, when that was in another post. */
+  source_user_id_str?: string;
   type: 'photo' | 'video' | 'animated_gif';
   url: string;
   video_info?: {
